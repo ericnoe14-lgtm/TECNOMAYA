@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<title>TecnoMaya</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet"/>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:#0A0E1A;font-family:'Rajdhani',sans-serif}
+  ::-webkit-scrollbar{width:4px}
+  ::-webkit-scrollbar-track{background:#0A0E1A}
+  ::-webkit-scrollbar-thumb{background:#1E2A3A;border-radius:2px}
+  input,select{-webkit-appearance:none;appearance:none}
+  select option{background:#0D1525}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  .fade{animation:fadeIn 0.3s ease}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback, useRef } = React;
+
+// ═══════════════════════════════════════════════════════════
+//  COLORES
+// ═══════════════════════════════════════════════════════════
+const C = {
+  bg:"#0A0E1A", card:"#111827", cardBorder:"#1E2A3A",
+  accent:"#00D4FF", accentSoft:"#00D4FF22",
+  green:"#00E676",  greenSoft:"#00E67622",
+  orange:"#FF6D00", orangeSoft:"#FF6D0022",
+  purple:"#A855F7", purpleSoft:"#A855F722",
+  red:"#FF4444", text:"#E8F0FE",
+  textMuted:"#7B8FAE", textDim:"#3D4F6E",
+};
+
+// ═══════════════════════════════════════════════════════════
+//  INDEXEDDB
+// ═══════════════════════════════════════════════════════════
+const DB_NAME = "tecnomaya_db", DB_VER = 1;
+let _db = null;
+
+function openDB(){
+  return new Promise((res,rej)=>{
+    if(_db) return res(_db);
+    const r = indexedDB.open(DB_NAME, DB_VER);
+    r.onupgradeneeded = e=>{
+      const db = e.target.result;
+      if(!db.objectStoreNames.contains("sales")){
+        const s = db.createObjectStore("sales",{keyPath:"id"});
+        s.createIndex("date","date",{unique:false});
+        s.createIndex("tipo","tipo",{unique:false});
+      }
+      if(!db.objectStoreNames.contains("inventory"))
+        db.createObjectStore("inventory",{keyPath:"id"});
+    };
+    r.onsuccess = e=>{ _db=e.target.result; res(_db); };
+    r.onerror   = e=>rej(e.target.error);
+  });
+}
+const dbGetAll = async(store)=>{
+  const db=await openDB();
+  return new Promise((res,rej)=>{
+    const r=db.transaction(store,"readonly").objectStore(store).getAll();
+    r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);
+  });
+};
+const dbPut = async(store,record)=>{
+  const db=await openDB();
+  return new Promise((res,rej)=>{
+    const r=db.transaction(store,"readwrite").objectStore(store).put(record);
+    r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);
+  });
+};
+const dbDelete = async(store,id)=>{
+  const db=await openDB();
+  return new Promise((res,rej)=>{
+    const r=db.transaction(store,"readwrite").objectStore(store).delete(id);
+    r.onsuccess=()=>res(); r.onerror=()=>rej(r.error);
+  });
+};
+const dbCount = async(store)=>{
+  const db=await openDB();
+  return new Promise((res,rej)=>{
+    const r=db.transaction(store,"readonly").objectStore(store).count();
+    r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);
+  });
+};
+const dbBulkPut = async(store,records)=>{
+  const db=await openDB();
+  return new Promise((res,rej)=>{
+    const tx=db.transaction(store,"readwrite"), os=tx.objectStore(store);
+    records.forEach(r=>os.put(r));
+    tx.oncomplete=()=>res(); tx.onerror=()=>rej(tx.error);
+  });
+};
+
+// ═══════════════════════════════════════════════════════════
+//  DEMO DATA
+// ═══════════════════════════════════════════════════════════
+const DEMO_SALES = [
+  {id:1, date:"2026-05-12",tipo:"venta",     producto:"iPhone 15",                  categoria:"Teléfonos", qty:1,precio:14500,costo:12500,nota:""},
+  {id:2, date:"2026-05-12",tipo:"venta",     producto:"Cable USB-C",                categoria:"Accesorios",qty:3,precio:120,  costo:50,   nota:""},
+  {id:3, date:"2026-05-13",tipo:"venta",     producto:"Samsung Galaxy A55",         categoria:"Teléfonos", qty:1,precio:8500, costo:7100, nota:""},
+  {id:4, date:"2026-05-13",tipo:"venta",     producto:"Funda iPhone 15",            categoria:"Accesorios",qty:2,precio:220,  costo:80,   nota:""},
+  {id:5, date:"2026-05-14",tipo:"reparacion",producto:"Cambio pantalla iPhone 12",  categoria:"Reparación",qty:1,precio:2200, costo:900,  nota:"Cliente: Juan Pérez"},
+  {id:6, date:"2026-05-15",tipo:"reparacion",producto:"Limpieza laptop HP",         categoria:"Reparación",qty:1,precio:650,  costo:100,  nota:"Garantía 30 días"},
+  {id:7, date:"2026-05-15",tipo:"venta",     producto:"AirPods Pro",                categoria:"Accesorios",qty:1,precio:4800, costo:3700, nota:""},
+  {id:8, date:"2026-05-16",tipo:"venta",     producto:"Xiaomi Redmi 13",            categoria:"Teléfonos", qty:2,precio:5200, costo:4300, nota:""},
+  {id:9, date:"2026-05-17",tipo:"reparacion",producto:"Cambio batería Samsung",     categoria:"Reparación",qty:1,precio:900,  costo:300,  nota:""},
+  {id:10,date:"2026-05-18",tipo:"venta",     producto:"Protector de pantalla",      categoria:"Accesorios",qty:5,precio:95,   costo:30,   nota:""},
+  {id:11,date:"2026-05-19",tipo:"venta",     producto:"iPhone 14 Pro",              categoria:"Teléfonos", qty:1,precio:19000,costo:16500,nota:""},
+  {id:12,date:"2026-05-20",tipo:"reparacion",producto:"Placa madre laptop Dell",    categoria:"Reparación",qty:1,precio:3200, costo:1500, nota:"Urgente"},
+  {id:13,date:"2026-05-21",tipo:"venta",     producto:"Power Bank 20000mAh",        categoria:"Accesorios",qty:2,precio:850,  costo:480,  nota:""},
+  {id:14,date:"2026-05-22",tipo:"reparacion",producto:"Cambio pantalla Samsung A54",categoria:"Reparación",qty:1,precio:1600, costo:650,  nota:""},
+  {id:15,date:"2026-05-22",tipo:"venta",     producto:"Moto G84",                   categoria:"Teléfonos", qty:1,precio:7400, costo:6100, nota:""},
+];
+const DEMO_INV = [
+  {id:1,nombre:"iPhone 15",          categoria:"Teléfonos", stock:4, costo:12500,precio:14500},
+  {id:2,nombre:"Samsung Galaxy A55", categoria:"Teléfonos", stock:6, costo:7100, precio:8500},
+  {id:3,nombre:"Xiaomi Redmi 13",    categoria:"Teléfonos", stock:10,costo:4300, precio:5200},
+  {id:4,nombre:"Moto G84",           categoria:"Teléfonos", stock:5, costo:6100, precio:7400},
+  {id:5,nombre:"AirPods Pro",        categoria:"Accesorios",stock:8, costo:3700, precio:4800},
+  {id:6,nombre:"Cable USB-C",        categoria:"Accesorios",stock:50,costo:50,   precio:120},
+  {id:7,nombre:"Funda iPhone 15",    categoria:"Accesorios",stock:20,costo:80,   precio:220},
+  {id:8,nombre:"Protector pantalla", categoria:"Accesorios",stock:40,costo:30,   precio:95},
+  {id:9,nombre:"Power Bank 20000mAh",categoria:"Accesorios",stock:12,costo:480,  precio:850},
+];
+
+// ═══════════════════════════════════════════════════════════
+//  UTILS
+// ═══════════════════════════════════════════════════════════
+const fmt  = n=>"L "+Number(n||0).toLocaleString("es-HN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const today= ()=>new Date().toISOString().split("T")[0];
+const wkLbl= d=>{
+  const dt=new Date(d+"T12:00:00"), sw=new Date(dt);
+  sw.setDate(dt.getDate()-dt.getDay());
+  return sw.toLocaleDateString("es-HN",{day:"2-digit",month:"short"});
+};
+
+// ═══════════════════════════════════════════════════════════
+//  COMPONENTES BASE
+// ═══════════════════════════════════════════════════════════
+function KpiCard({icon,label,value,sub,color=C.accent,trend}){
+  return(
+    <div style={{background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:14,
+      padding:"16px 18px",position:"relative",overflow:"hidden",boxShadow:`0 0 24px ${color}15`}}>
+      <div style={{position:"absolute",top:-18,right:-18,width:80,height:80,borderRadius:"50%",background:color+"15"}}/>
+      <div style={{fontSize:22,marginBottom:4}}>{icon}</div>
+      <div style={{color:C.textMuted,fontSize:11,letterSpacing:1,textTransform:"uppercase"}}>{label}</div>
+      <div style={{color,fontSize:20,fontWeight:800,fontFamily:"'Orbitron',sans-serif",margin:"3px 0",wordBreak:"break-word"}}>{value}</div>
+      {sub&&<div style={{color:C.textMuted,fontSize:11}}>{sub}</div>}
+      {trend!==undefined&&(
+        <div style={{color:trend>=0?C.green:C.red,fontSize:11,marginTop:3,fontWeight:700}}>
+          {trend>=0?"▲":"▼"} {Math.abs(trend).toFixed(1)}% vs sem. anterior
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Tag({label,color}){
+  return(
+    <span style={{background:color+"22",color,border:`1px solid ${color}44`,borderRadius:5,
+      padding:"2px 8px",fontSize:10,fontWeight:700,letterSpacing:0.5,textTransform:"uppercase"}}>
+      {label}
+    </span>
+  );
+}
+
+function Field({label,type="text",value,onChange,options,min,placeholder}){
+  const s={width:"100%",background:"#0D1525",border:`1px solid ${C.cardBorder}`,borderRadius:8,
+    padding:"10px 12px",color:C.text,fontSize:15,outline:"none",
+    fontFamily:"'Rajdhani',sans-serif",boxSizing:"border-box",marginTop:4};
+  return(
+    <div style={{marginBottom:12}}>
+      <div style={{color:C.textMuted,fontSize:11,letterSpacing:1}}>{label}</div>
+      {options
+        ?<select value={value} onChange={e=>onChange(e.target.value)} style={s}>
+           {options.map(o=><option key={o} value={o}>{o}</option>)}
+         </select>
+        :<input type={type} value={value} min={min} placeholder={placeholder||""}
+           onChange={e=>onChange(e.target.value)} style={s}/>
+      }
+    </div>
+  );
+}
+
+function BarChart({data,color=C.accent}){
+  const max=Math.max(...data.map(d=>d.value),1);
+  return(
+    <div style={{display:"flex",alignItems:"flex-end",gap:5,height:72,marginTop:8}}>
+      {data.map((d,i)=>(
+        <div key={i} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+          <div title={fmt(d.value)} style={{
+            width:"100%",height:Math.max((d.value/max)*62,3),
+            background:`linear-gradient(180deg,${color},${color}66)`,
+            borderRadius:"3px 3px 0 0",boxShadow:`0 0 6px ${color}44`,
+          }}/>
+          <div style={{color:C.textMuted,fontSize:9,whiteSpace:"nowrap"}}>{d.label}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Spinner(){
+  return(
+    <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",height:"60vh",gap:14}}>
+      <div style={{width:44,height:44,border:`3px solid ${C.cardBorder}`,borderTop:`3px solid ${C.accent}`,
+        borderRadius:"50%",animation:"spin 0.8s linear infinite"}}/>
+      <div style={{color:C.textMuted,letterSpacing:2,fontSize:13}}>CARGANDO BASE DE DATOS...</div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+//  HOOK useDB
+// ═══════════════════════════════════════════════════════════
+function useDB(){
+  const [sales,   setSales]   = useState([]);
+  const [inv,     setInv]     = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [dbErr,   setDbErr]   = useState(null);
+
+  useEffect(()=>{
+    (async()=>{
+      try{
+        const [sc,ic]=await Promise.all([dbCount("sales"),dbCount("inventory")]);
+        if(sc===0) await dbBulkPut("sales",    DEMO_SALES);
+        if(ic===0) await dbBulkPut("inventory",DEMO_INV);
+        const [s,i]=await Promise.all([dbGetAll("sales"),dbGetAll("inventory")]);
+        setSales(s); setInv(i);
+      }catch(e){ setDbErr(e.message); }
+      finally{ setLoading(false); }
+    })();
+  },[]);
+
+  const addSale = useCallback(async rec=>{
+    const r={...rec,id:Date.now()};
+    await dbPut("sales",r);
+    setSales(p=>[...p,r]);
+  },[]);
+
+  const delSale = useCallback(async id=>{
+    await dbDelete("sales",id);
+    setSales(p=>p.filter(s=>s.id!==id));
+  },[]);
+
+  const addItem = useCallback(async rec=>{
+    const r={...rec,id:Date.now()};
+    await dbPut("inventory",r);
+    setInv(p=>[...p,r]);
+  },[]);
+
+  const delItem = useCallback(async id=>{
+    await dbDelete("inventory",id);
+    setInv(p=>p.filter(i=>i.id!==id));
+  },[]);
+
+  const updStock = useCallback(async(id,delta)=>{
+    setInv(p=>{
+      const next=p.map(i=>i.id===id?{...i,stock:Math.max(0,i.stock+delta)}:i);
+      const u=next.find(i=>i.id===id);
+      if(u) dbPut("inventory",u);
+      return next;
+    });
+  },[]);
+
+  return{sales,inv,loading,dbErr,addSale,delSale,addItem,delItem,updStock};
+}
+
+// ═══════════════════════════════════════════════════════════
+//  DASHBOARD
+// ═══════════════════════════════════════════════════════════
+function Dashboard({sales}){
+  const now=new Date();
+  const wa=new Date(now); wa.setDate(now.getDate()-7);
+  const twa=new Date(now); twa.setDate(now.getDate()-14);
+  const tw=sales.filter(s=>new Date(s.date+"T12:00:00")>=wa);
+  const lw=sales.filter(s=>{ const d=new Date(s.date+"T12:00:00"); return d>=twa&&d<wa; });
+
+  const m=list=>{
+    const v=list.filter(s=>s.tipo==="venta"), r=list.filter(s=>s.tipo==="reparacion");
+    return{
+      ingV:v.reduce((a,s)=>a+s.precio*s.qty,0),
+      ganV:v.reduce((a,s)=>a+(s.precio-s.costo)*s.qty,0),
+      ingR:r.reduce((a,s)=>a+s.precio*s.qty,0),
+      ganR:r.reduce((a,s)=>a+(s.precio-s.costo)*s.qty,0),
+      tx:list.length,
+    };
+  };
+  const t=m(tw), l=m(lw);
+  const pct=(a,b)=>b===0?0:((a-b)/b)*100;
+
+  const pm={};
+  sales.filter(s=>s.tipo==="venta").forEach(s=>{pm[s.producto]=(pm[s.producto]||0)+(s.precio-s.costo)*s.qty;});
+  const top=Object.entries(pm).sort((a,b)=>b[1]-a[1]).slice(0,5);
+
+  const days=Array.from({length:7},(_,i)=>{
+    const d=new Date(now); d.setDate(now.getDate()-(6-i));
+    const ds=d.toISOString().split("T")[0];
+    return{label:d.toLocaleDateString("es-HN",{weekday:"short"}).slice(0,3),
+           value:sales.filter(s=>s.date===ds).reduce((a,s)=>a+s.precio*s.qty,0)};
+  });
+
+  const rm={};
+  sales.filter(s=>s.tipo==="reparacion").forEach(s=>{rm[s.producto]=(rm[s.producto]||0)+(s.precio-s.costo)*s.qty;});
+  const topR=Object.entries(rm).sort((a,b)=>b[1]-a[1]).slice(0,4);
+
+  return(
+    <div className="fade">
+      <div style={{marginBottom:20}}>
+        <h2 style={{color:C.text,fontFamily:"'Orbitron',sans-serif",fontSize:16,margin:0}}>📊 Dashboard Semanal</h2>
+        <p style={{color:C.textMuted,margin:"4px 0 0",fontSize:12}}>
+          Últimos 7 días — {now.toLocaleDateString("es-HN",{weekday:"long",day:"numeric",month:"long"})}
+        </p>
+      </div>
+
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16}}>
+        <KpiCard icon="📱" label="Ingr. Ventas"   value={fmt(t.ingV)} sub="esta semana" color={C.accent} trend={pct(t.ingV,l.ingV)}/>
+        <KpiCard icon="💰" label="Gan. Ventas"    value={fmt(t.ganV)} sub="utilidad"    color={C.green}  trend={pct(t.ganV,l.ganV)}/>
+        <KpiCard icon="🔧" label="Ingr. Reparac." value={fmt(t.ingR)} sub="esta semana" color={C.orange} trend={pct(t.ingR,l.ingR)}/>
+        <KpiCard icon="🛠️" label="Gan. Reparac."  value={fmt(t.ganR)} sub="utilidad"    color={C.purple} trend={pct(t.ganR,l.ganR)}/>
+        <KpiCard icon="📋" label="Transacciones"  value={t.tx}        sub="operaciones" color={C.accent} trend={pct(t.tx,l.tx)}/>
+        <KpiCard icon="💵" label="Gan. Total"      value={fmt(t.ganV+t.ganR)} sub="ventas+reparac." color={C.green}/>
+      </div>
+
+      <div style={{background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:14,padding:16,marginBottom:12}}>
+        <div style={{color:C.text,fontWeight:700,fontSize:13}}>📈 Ingresos diarios (7 días)</div>
+        <BarChart data={days} color={C.accent}/>
+      </div>
+
+      <div style={{background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:14,padding:16,marginBottom:12}}>
+        <div style={{color:C.text,fontWeight:700,fontSize:13,marginBottom:10}}>🏆 Top Productos</div>
+        {top.length===0&&<div style={{color:C.textMuted,fontSize:12}}>Sin datos</div>}
+        {top.map(([n,g],i)=>{
+          const p=(g/top[0][1])*100;
+          return(
+            <div key={n} style={{marginBottom:8}}>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:2}}>
+                <span style={{color:C.textMuted,fontSize:12}}>{i+1}. {n}</span>
+                <span style={{color:C.green,fontSize:12,fontWeight:700}}>{fmt(g)}</span>
+              </div>
+              <div style={{height:4,background:C.cardBorder,borderRadius:4}}>
+                <div style={{width:`${p}%`,height:"100%",background:`linear-gradient(90deg,${C.green},${C.accent})`,borderRadius:4}}/>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div style={{background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:14,padding:16}}>
+        <div style={{color:C.text,fontWeight:700,fontSize:13,marginBottom:10}}>🔧 Top Reparaciones</div>
+        {topR.length===0&&<div style={{color:C.textMuted,fontSize:12}}>Sin reparaciones</div>}
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+          {topR.map(([n,g],i)=>(
+            <div key={n} style={{background:C.bg,borderRadius:10,padding:"10px 12px",border:`1px solid ${C.cardBorder}`}}>
+              <div style={{color:C.textMuted,fontSize:10}}>#{i+1}</div>
+              <div style={{color:C.text,fontSize:12,fontWeight:700,margin:"2px 0"}}>{n}</div>
+              <div style={{color:C.orange,fontSize:15,fontWeight:800,fontFamily:"'Orbitron',sans-serif"}}>{fmt(g)}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+//  OPERACIONES
+// ═══════════════════════════════════════════════════════════
+function Operaciones({sales,addSale,delSale}){
+  const ef={date:today(),tipo:"venta",producto:"",categoria:"Teléfonos",qty:1,precio:"",costo:"",nota:""};
+  const [form,setForm]=useState(ef);
+  const [filter,setFilter]=useState("todos");
+  const [search,setSearch]=useState("");
+  const [show,setShow]=useState(false);
+  const [saving,setSaving]=useState(false);
+
+  const save=async()=>{
+    if(!form.producto||!form.precio||!form.costo) return;
+    setSaving(true);
+    await addSale({...form,qty:+form.qty,precio:+form.precio,costo:+form.costo});
+    setForm(ef); setShow(false); setSaving(false);
+  };
+
+  const fil=sales
+    .filter(s=>filter==="todos"||s.tipo===filter)
+    .filter(s=>s.producto.toLowerCase().includes(search.toLowerCase()))
+    .sort((a,b)=>b.date.localeCompare(a.date));
+
+  const ganTotal=fil.reduce((a,s)=>a+(s.precio-s.costo)*s.qty,0);
+
+  return(
+    <div className="fade">
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+        <h2 style={{color:C.text,fontFamily:"'Orbitron',sans-serif",fontSize:16,margin:0}}>📋 Operaciones</h2>
+        <button onClick={()=>setShow(!show)} style={{
+          background:show?"#1E2A3A":`linear-gradient(135deg,${C.accent},#0099CC)`,
+          color:show?C.textMuted:"#000",border:"none",borderRadius:10,
+          padding:"10px 16px",fontWeight:800,fontFamily:"'Rajdhani',sans-serif",
+          cursor:"pointer",fontSize:14}}>
+          {show?"✕ Cancelar":"+ Nueva"}
+        </button>
+      </div>
+
+      {show&&(
+        <div style={{background:C.card,border:`1px solid ${C.accent}44`,borderRadius:14,padding:16,marginBottom:16}}>
+          <div style={{color:C.accent,fontWeight:700,marginBottom:12,fontSize:14}}>Nueva operación</div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"0 12px"}}>
+            <Field label="Fecha"           type="date"   value={form.date}      onChange={v=>setForm(p=>({...p,date:v}))}/>
+            <Field label="Tipo"                          value={form.tipo}      onChange={v=>setForm(p=>({...p,tipo:v}))}      options={["venta","reparacion"]}/>
+            <div style={{gridColumn:"1/-1"}}>
+              <Field label="Producto / Servicio"         value={form.producto}  onChange={v=>setForm(p=>({...p,producto:v}))}  placeholder="Ej: iPhone 15"/>
+            </div>
+            <Field label="Categoría"                     value={form.categoria} onChange={v=>setForm(p=>({...p,categoria:v}))} options={["Teléfonos","Accesorios","Reparación"]}/>
+            <Field label="Cantidad"        type="number" value={form.qty}       onChange={v=>setForm(p=>({...p,qty:v}))}       min="1"/>
+            <Field label="Precio venta (L)"type="number" value={form.precio}    onChange={v=>setForm(p=>({...p,precio:v}))}/>
+            <Field label="Costo / insumos (L)"type="number"value={form.costo}   onChange={v=>setForm(p=>({...p,costo:v}))}/>
+            <div style={{gridColumn:"1/-1"}}>
+              <Field label="Nota (opcional)"             value={form.nota}      onChange={v=>setForm(p=>({...p,nota:v}))}      placeholder="Cliente, garantía..."/>
+            </div>
+          </div>
+          {form.precio&&form.costo&&(
+            <div style={{background:C.greenSoft,border:`1px solid ${C.green}44`,borderRadius:8,
+              padding:"8px 12px",color:C.green,fontSize:13,fontWeight:700,marginBottom:10}}>
+              Ganancia: {fmt((form.precio-form.costo)*form.qty)}
+            </div>
+          )}
+          <button onClick={save} disabled={saving} style={{
+            background:saving?"#2a3a2a":C.green,color:"#000",border:"none",
+            borderRadius:8,padding:"10px 24px",fontWeight:800,
+            cursor:saving?"not-allowed":"pointer",fontFamily:"'Rajdhani',sans-serif",fontSize:14}}>
+            {saving?"⏳ Guardando...":"✓ Guardar"}
+          </button>
+        </div>
+      )}
+
+      <div style={{display:"flex",gap:8,marginBottom:12,flexWrap:"wrap",alignItems:"center"}}>
+        {["todos","venta","reparacion"].map(f=>(
+          <button key={f} onClick={()=>setFilter(f)} style={{
+            background:filter===f?C.accent:C.card,color:filter===f?"#000":C.textMuted,
+            border:`1px solid ${filter===f?C.accent:C.cardBorder}`,
+            borderRadius:8,padding:"6px 14px",cursor:"pointer",
+            fontFamily:"'Rajdhani',sans-serif",fontWeight:700,fontSize:13,textTransform:"capitalize"}}>
+            {f}
+          </button>
+        ))}
+      </div>
+      <input placeholder="🔍 Buscar..." value={search} onChange={e=>setSearch(e.target.value)}
+        style={{width:"100%",background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:8,
+          padding:"8px 14px",color:C.text,fontSize:14,outline:"none",
+          fontFamily:"'Rajdhani',sans-serif",marginBottom:12,boxSizing:"border-box"}}/>
+
+      <div style={{color:C.green,fontWeight:700,fontSize:13,marginBottom:10,textAlign:"right"}}>
+        Ganancia visible: {fmt(ganTotal)}
+      </div>
+
+      {/* Lista de operaciones */}
+      <div style={{display:"grid",gap:8}}>
+        {fil.length===0&&<div style={{color:C.textMuted,textAlign:"center",padding:30}}>Sin registros</div>}
+        {fil.map((s,i)=>{
+          const g=(s.precio-s.costo)*s.qty;
+          return(
+            <div key={s.id} style={{background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:12,
+              padding:"12px 14px",display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{display:"flex",gap:8,alignItems:"center",marginBottom:4,flexWrap:"wrap"}}>
+                  <Tag label={s.tipo} color={s.tipo==="venta"?C.accent:C.orange}/>
+                  <span style={{color:C.textMuted,fontSize:11}}>{s.date}</span>
+                </div>
+                <div style={{color:C.text,fontWeight:700,fontSize:14,marginBottom:2}}>{s.producto}</div>
+                {s.nota&&<div style={{color:C.textDim,fontSize:11}}>{s.nota}</div>}
+                <div style={{display:"flex",gap:12,marginTop:6,flexWrap:"wrap"}}>
+                  <span style={{color:C.textMuted,fontSize:12}}>Qty: {s.qty}</span>
+                  <span style={{color:C.text,fontSize:12,fontWeight:600}}>Precio: {fmt(s.precio*s.qty)}</span>
+                  <span style={{color:g>=0?C.green:C.red,fontWeight:700,fontSize:12}}>Gan: {fmt(g)}</span>
+                </div>
+              </div>
+              <button onClick={()=>delSale(s.id)}
+                style={{background:"none",border:"none",color:C.red,cursor:"pointer",fontSize:20,padding:"0 4px",flexShrink:0}}>🗑</button>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{color:C.textDim,fontSize:11,marginTop:10,textAlign:"right"}}>
+        {fil.length} mostrados · {sales.length} en base de datos
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+//  INVENTARIO
+// ═══════════════════════════════════════════════════════════
+function Inventario({inv,addItem,delItem,updStock}){
+  const ef={nombre:"",categoria:"Teléfonos",stock:"",costo:"",precio:""};
+  const [form,setForm]=useState(ef);
+  const [show,setShow]=useState(false);
+  const [saving,setSaving]=useState(false);
+
+  const save=async()=>{
+    if(!form.nombre||!form.stock||!form.precio) return;
+    setSaving(true);
+    await addItem({...form,stock:+form.stock,costo:+form.costo,precio:+form.precio});
+    setForm(ef); setShow(false); setSaving(false);
+  };
+
+  const tv=inv.reduce((a,i)=>a+i.stock*i.costo,0);
+  const tp=inv.reduce((a,i)=>a+i.stock*i.precio,0);
+
+  return(
+    <div className="fade">
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+        <h2 style={{color:C.text,fontFamily:"'Orbitron',sans-serif",fontSize:16,margin:0}}>📦 Inventario</h2>
+        <button onClick={()=>setShow(!show)} style={{
+          background:show?"#1E2A3A":`linear-gradient(135deg,${C.purple},#7C3AED)`,
+          color:show?C.textMuted:"#fff",border:"none",borderRadius:10,
+          padding:"10px 16px",fontWeight:800,fontFamily:"'Rajdhani',sans-serif",cursor:"pointer",fontSize:14}}>
+          {show?"✕ Cancelar":"+ Agregar"}
+        </button>
+      </div>
+
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16}}>
+        <KpiCard icon="📦" label="Productos"      value={inv.length}    color={C.purple}/>
+        <KpiCard icon="💰" label="Valor inventario" value={fmt(tv)}     sub="costo total"     color={C.orange}/>
+        <KpiCard icon="📈" label="Valor potencial"  value={fmt(tp)}     sub="precio de venta" color={C.green}/>
+        <KpiCard icon="🏦" label="Gan. potencial"   value={fmt(tp-tv)}  sub="margen total"    color={C.accent}/>
+      </div>
+
+      {show&&(
+        <div style={{background:C.card,border:`1px solid ${C.purple}44`,borderRadius:14,padding:16,marginBottom:16}}>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"0 12px"}}>
+            <div style={{gridColumn:"1/-1"}}>
+              <Field label="Nombre del producto" value={form.nombre}    onChange={v=>setForm(p=>({...p,nombre:v}))}    placeholder="Ej: Samsung A35"/>
+            </div>
+            <Field label="Categoría"             value={form.categoria} onChange={v=>setForm(p=>({...p,categoria:v}))} options={["Teléfonos","Accesorios","Refacciones"]}/>
+            <Field label="Stock inicial" type="number" value={form.stock}  onChange={v=>setForm(p=>({...p,stock:v}))}/>
+            <Field label="Costo (L)"     type="number" value={form.costo}  onChange={v=>setForm(p=>({...p,costo:v}))}/>
+            <Field label="Precio (L)"    type="number" value={form.precio} onChange={v=>setForm(p=>({...p,precio:v}))}/>
+          </div>
+          {form.precio&&form.costo&&(
+            <div style={{color:C.green,fontSize:13,fontWeight:700,marginBottom:10}}>
+              Margen: {fmt(form.precio-form.costo)} ({form.costo>0?(((form.precio-form.costo)/form.costo)*100).toFixed(1):0}%)
+            </div>
+          )}
+          <button onClick={save} disabled={saving} style={{
+            background:saving?"#2a2a3a":C.purple,color:"#fff",border:"none",
+            borderRadius:8,padding:"10px 24px",fontWeight:800,
+            cursor:saving?"not-allowed":"pointer",fontFamily:"'Rajdhani',sans-serif",fontSize:14}}>
+            {saving?"⏳ Guardando...":"✓ Agregar"}
+          </button>
+        </div>
+      )}
+
+      {["Teléfonos","Accesorios","Refacciones"].map(cat=>{
+        const items=inv.filter(i=>i.categoria===cat);
+        if(!items.length) return null;
+        return(
+          <div key={cat} style={{marginBottom:16}}>
+            <div style={{color:C.textMuted,fontSize:11,letterSpacing:2,textTransform:"uppercase",marginBottom:8}}>{cat}</div>
+            <div style={{display:"grid",gap:8}}>
+              {items.map(item=>(
+                <div key={item.id} style={{background:C.card,
+                  border:`1px solid ${item.stock<=2?C.red+"66":C.cardBorder}`,
+                  borderRadius:12,padding:"12px 14px"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
+                    <div>
+                      <div style={{color:C.text,fontWeight:700,fontSize:14}}>{item.nombre}</div>
+                      {item.stock===0&&<div style={{color:C.red,fontSize:11,fontWeight:700}}>🚫 AGOTADO</div>}
+                      {item.stock>0&&item.stock<=2&&<div style={{color:C.red,fontSize:11,fontWeight:700}}>⚠ STOCK BAJO</div>}
+                    </div>
+                    <button onClick={()=>delItem(item.id)}
+                      style={{background:"none",border:"none",color:C.red,cursor:"pointer",fontSize:20}}>🗑</button>
+                  </div>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8}}>
+                    <div style={{textAlign:"center"}}>
+                      <div style={{color:C.textMuted,fontSize:10,marginBottom:4}}>Stock</div>
+                      <div style={{display:"flex",alignItems:"center",gap:6,justifyContent:"center"}}>
+                        <button onClick={()=>updStock(item.id,-1)}
+                          style={{background:C.red+"33",border:"none",color:C.red,borderRadius:5,
+                            width:28,height:28,cursor:"pointer",fontSize:16,lineHeight:1}}>−</button>
+                        <span style={{color:item.stock<=2?C.red:C.text,fontWeight:800,
+                          fontFamily:"'Orbitron',sans-serif",fontSize:16,minWidth:22,textAlign:"center"}}>
+                          {item.stock}
+                        </span>
+                        <button onClick={()=>updStock(item.id,1)}
+                          style={{background:C.green+"33",border:"none",color:C.green,borderRadius:5,
+                            width:28,height:28,cursor:"pointer",fontSize:16,lineHeight:1}}>+</button>
+                      </div>
+                    </div>
+                    <div style={{textAlign:"center"}}>
+                      <div style={{color:C.textMuted,fontSize:10}}>Costo</div>
+                      <div style={{color:C.orange,fontWeight:700,fontSize:13}}>{fmt(item.costo)}</div>
+                    </div>
+                    <div style={{textAlign:"center"}}>
+                      <div style={{color:C.textMuted,fontSize:10}}>Precio</div>
+                      <div style={{color:C.text,fontWeight:700,fontSize:13}}>{fmt(item.precio)}</div>
+                    </div>
+                    <div style={{textAlign:"center"}}>
+                      <div style={{color:C.textMuted,fontSize:10}}>Margen</div>
+                      <div style={{color:C.green,fontWeight:700,fontSize:13}}>{fmt(item.precio-item.costo)}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+//  REPORTES
+// ═══════════════════════════════════════════════════════════
+function Reportes({sales}){
+  const wm={};
+  sales.forEach(s=>{ const w=wkLbl(s.date); if(!wm[w]) wm[w]=[]; wm[w].push(s); });
+  const weeks=Object.entries(wm).map(([label,items])=>{
+    const v=items.filter(i=>i.tipo==="venta"), r=items.filter(i=>i.tipo==="reparacion");
+    return{label,
+      ingV:v.reduce((a,i)=>a+i.precio*i.qty,0), ganV:v.reduce((a,i)=>a+(i.precio-i.costo)*i.qty,0),
+      ingR:r.reduce((a,i)=>a+i.precio*i.qty,0), ganR:r.reduce((a,i)=>a+(i.precio-i.costo)*i.qty,0),
+      nV:v.length, nR:r.length};
+  });
+
+  const cm={};
+  sales.filter(s=>s.tipo==="venta").forEach(s=>{ cm[s.categoria]=(cm[s.categoria]||0)+(s.precio-s.costo)*s.qty; });
+
+  const totalIng=sales.reduce((a,s)=>a+s.precio*s.qty,0);
+  const totalGan=sales.reduce((a,s)=>a+(s.precio-s.costo)*s.qty,0);
+
+  return(
+    <div className="fade">
+      <h2 style={{color:C.text,fontFamily:"'Orbitron',sans-serif",fontSize:16,marginBottom:16,marginTop:0}}>
+        📆 Reportes Semanales
+      </h2>
+
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16}}>
+        <KpiCard icon="📊" label="Ingresos hist."  value={fmt(totalIng)} sub="todos los registros" color={C.accent}/>
+        <KpiCard icon="💵" label="Ganancia hist."  value={fmt(totalGan)} sub="todos los registros" color={C.green}/>
+        <KpiCard icon="📋" label="Total ops."      value={sales.length}  sub="en base de datos"    color={C.purple}/>
+        <KpiCard icon="📅" label="Semanas"         value={weeks.length}  sub="con datos"           color={C.orange}/>
+      </div>
+
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16}}>
+        <div style={{background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:14,padding:16}}>
+          <div style={{color:C.text,fontWeight:700,fontSize:13}}>💰 Gan. Ventas / semana</div>
+          <BarChart data={weeks.slice(-7).map(w=>({label:w.label,value:w.ganV}))} color={C.green}/>
+        </div>
+        <div style={{background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:14,padding:16}}>
+          <div style={{color:C.text,fontWeight:700,fontSize:13}}>🔧 Gan. Reparac. / semana</div>
+          <BarChart data={weeks.slice(-7).map(w=>({label:w.label,value:w.ganR}))} color={C.orange}/>
+        </div>
+      </div>
+
+      {/* Tabla semanal scroll horizontal */}
+      <div style={{background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:14,overflow:"hidden",marginBottom:16}}>
+        <div style={{overflowX:"auto"}}>
+          <table style={{width:"100%",borderCollapse:"collapse",minWidth:560}}>
+            <thead>
+              <tr style={{background:"#0D1525"}}>
+                {["Semana","Ing. Ventas","Gan. Ventas","Ing. Reparac.","Gan. Reparac.","V","R"].map(h=>(
+                  <th key={h} style={{color:C.textMuted,fontSize:10,letterSpacing:1,padding:"10px 12px",
+                    textAlign:"left",fontWeight:700,textTransform:"uppercase",whiteSpace:"nowrap"}}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {weeks.length===0&&(
+                <tr><td colSpan={7} style={{color:C.textMuted,textAlign:"center",padding:20}}>Sin datos</td></tr>
+              )}
+              {weeks.map((w,i)=>(
+                <tr key={w.label} style={{background:i%2===0?"transparent":"#0D152533",borderTop:`1px solid ${C.cardBorder}`}}>
+                  <td style={{color:C.accent,fontWeight:700,fontFamily:"'Orbitron',sans-serif",fontSize:10,padding:"10px 12px",whiteSpace:"nowrap"}}>{w.label}</td>
+                  <td style={{color:C.text,fontSize:12,padding:"10px 12px",whiteSpace:"nowrap"}}>{fmt(w.ingV)}</td>
+                  <td style={{color:C.green,fontWeight:700,fontSize:12,padding:"10px 12px",whiteSpace:"nowrap"}}>{fmt(w.ganV)}</td>
+                  <td style={{color:C.text,fontSize:12,padding:"10px 12px",whiteSpace:"nowrap"}}>{fmt(w.ingR)}</td>
+                  <td style={{color:C.orange,fontWeight:700,fontSize:12,padding:"10px 12px",whiteSpace:"nowrap"}}>{fmt(w.ganR)}</td>
+                  <td style={{color:C.textMuted,fontSize:12,padding:"10px 12px",textAlign:"center"}}>{w.nV}</td>
+                  <td style={{color:C.textMuted,fontSize:12,padding:"10px 12px",textAlign:"center"}}>{w.nR}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Ganancia por categoría */}
+      <div style={{background:C.card,border:`1px solid ${C.cardBorder}`,borderRadius:14,padding:16}}>
+        <div style={{color:C.text,fontWeight:700,fontSize:13,marginBottom:12}}>🏷 Ganancia por Categoría</div>
+        {Object.keys(cm).length===0&&<div style={{color:C.textMuted}}>Sin datos</div>}
+        {Object.entries(cm).map(([cat,val])=>{
+          const tot=Object.values(cm).reduce((a,b)=>a+b,0), p=(val/tot)*100;
+          const color=cat==="Teléfonos"?C.accent:cat==="Accesorios"?C.purple:C.orange;
+          return(
+            <div key={cat} style={{marginBottom:12}}>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                <span style={{color:C.text,fontSize:13}}>{cat}</span>
+                <span style={{color,fontWeight:700,fontSize:13}}>
+                  {fmt(val)} <span style={{color:C.textMuted,fontWeight:400,fontSize:11}}>({p.toFixed(1)}%)</span>
+                </span>
+              </div>
+              <div style={{height:6,background:C.cardBorder,borderRadius:4}}>
+                <div style={{width:`${p}%`,height:"100%",background:color,borderRadius:4,boxShadow:`0 0 6px ${color}55`}}/>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+//  APP PRINCIPAL
+// ═══════════════════════════════════════════════════════════
+function App(){
+  const [page,setPage]=useState("dashboard");
+  const {sales,inv,loading,dbErr,addSale,delSale,addItem,delItem,updStock}=useDB();
+  const stockBajo=inv.filter(i=>i.stock<=2).length;
+
+  const nav=[
+    {id:"dashboard", icon:"📊",label:"Dashboard"},
+    {id:"ops",       icon:"💳",label:"Operaciones"},
+    {id:"inv",       icon:"📦",label:"Inventario"},
+    {id:"reportes",  icon:"📆",label:"Reportes"},
+  ];
+
+  if(dbErr) return(
+    <div style={{background:C.bg,minHeight:"100vh",display:"flex",alignItems:"center",
+      justifyContent:"center",flexDirection:"column",gap:14,padding:24,fontFamily:"'Rajdhani',sans-serif"}}>
+      <div style={{fontSize:48}}>⚠️</div>
+      <div style={{color:C.red,fontFamily:"'Orbitron',sans-serif",fontSize:16,textAlign:"center"}}>Error de base de datos</div>
+      <div style={{color:C.textMuted,maxWidth:340,textAlign:"center",fontSize:13}}>{dbErr}</div>
+      <div style={{color:C.textDim,fontSize:11,textAlign:"center"}}>
+        Verifica que Safari no esté en modo privado. IndexedDB no funciona en modo incógnito en iOS.
+      </div>
+    </div>
+  );
+
+  return(
+    <div style={{background:C.bg,minHeight:"100vh",fontFamily:"'Rajdhani',sans-serif",paddingBottom:80}}>
+      {/* HEADER */}
+      <div style={{background:"linear-gradient(90deg,#0A0E1A,#0D1525)",
+        borderBottom:`1px solid ${C.cardBorder}`,padding:"0 16px",
+        display:"flex",alignItems:"center",justifyContent:"space-between",
+        height:56,position:"sticky",top:0,zIndex:100,
+        boxShadow:"0 2px 16px #00000088"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <div style={{width:34,height:34,borderRadius:9,
+            background:`linear-gradient(135deg,${C.accent},#0066AA)`,
+            display:"flex",alignItems:"center",justifyContent:"center",
+            fontSize:17,boxShadow:`0 0 14px ${C.accent}55`}}>📱</div>
+          <div>
+            <div style={{color:C.text,fontFamily:"'Orbitron',sans-serif",fontWeight:900,fontSize:14,letterSpacing:2}}>
+              TECNO<span style={{color:C.accent}}>MAYA</span>
+            </div>
+            {!loading&&(
+              <div style={{color:C.green,fontSize:9,letterSpacing:1}}>
+                ● {sales.length} ops · {inv.length} productos
+              </div>
+            )}
+          </div>
+        </div>
+        <div style={{color:C.textMuted,fontSize:11}}>
+          {new Date().toLocaleDateString("es-HN",{day:"numeric",month:"short",year:"numeric"})}
+        </div>
+      </div>
+
+      {/* CONTENIDO */}
+      <div style={{padding:"16px 16px 0"}}>
+        {loading?<Spinner/>:(
+          <>
+            {page==="dashboard"&&<Dashboard sales={sales}/>}
+            {page==="ops"      &&<Operaciones sales={sales} addSale={addSale} delSale={delSale}/>}
+            {page==="inv"      &&<Inventario inv={inv} addItem={addItem} delItem={delItem} updStock={updStock}/>}
+            {page==="reportes" &&<Reportes sales={sales}/>}
+          </>
+        )}
+      </div>
+
+      {/* NAV INFERIOR (estilo iPad/móvil) */}
+      <div style={{position:"fixed",bottom:0,left:0,right:0,
+        background:"#0D1525",borderTop:`1px solid ${C.cardBorder}`,
+        display:"flex",zIndex:100,
+        boxShadow:"0 -4px 20px #00000066"}}>
+        {nav.map(n=>(
+          <button key={n.id} onClick={()=>setPage(n.id)} style={{
+            flex:1,background:"none",border:"none",padding:"10px 4px",
+            cursor:"pointer",display:"flex",flexDirection:"column",
+            alignItems:"center",gap:3,position:"relative",
+          }}>
+            <span style={{fontSize:20}}>{n.icon}</span>
+            <span style={{
+              color:page===n.id?C.accent:C.textMuted,fontSize:10,fontWeight:700,
+              fontFamily:"'Rajdhani',sans-serif",letterSpacing:0.5,
+            }}>{n.label}</span>
+            {page===n.id&&(
+              <div style={{position:"absolute",top:0,left:"20%",right:"20%",height:2,
+                background:C.accent,borderRadius:"0 0 3px 3px",boxShadow:`0 0 8px ${C.accent}`}}/>
+            )}
+            {n.id==="inv"&&stockBajo>0&&(
+              <div style={{position:"absolute",top:6,right:"25%",background:C.red,color:"#fff",
+                borderRadius:10,fontSize:9,padding:"1px 5px",fontWeight:800,lineHeight:1.4}}>
+                {stockBajo}
+              </div>
+            )}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const root=ReactDOM.createRoot(document.getElementById("root"));
+root.render(React.createElement(App));
+</script>
+</body>
+</html>
